@@ -25,6 +25,7 @@
 #include "watch.h"
 
 #define MAX_USBFS_BULK_SIZE (16*1024)
+#define BUSY_RETRY_MS 1000
 
 struct fastboot {
 	const char *serial;
@@ -42,6 +43,10 @@ struct fastboot {
 	int state;
 
 	struct udev_monitor *mon;
+
+	/* device to try again, as its interface was busy */
+	struct udev_device *busy_dev;
+	bool retry_pending;
 };
 
 enum {
@@ -213,6 +218,8 @@ static int parse_usb_desc(int usbfd, unsigned *ep_in, unsigned *ep_out)
 		id = ifc->bInterfaceNumber;
 		ret = ioctl(usbfd, USBDEVFS_CLAIMINTERFACE, &id);
 		if (ret < 0) {
+			if (errno == EBUSY)
+				return -EBUSY;
 			warn("failed to claim interface");
 			continue;
 		}
@@ -224,6 +231,29 @@ static int parse_usb_desc(int usbfd, unsigned *ep_in, unsigned *ep_out)
 	}
 
 	return -ENOENT;
+}
+
+static int handle_fastboot_add(struct fastboot *fastboot, struct udev_device *dev);
+
+static void fastboot_forget_busy(struct fastboot *fastboot)
+{
+	if (fastboot->busy_dev)
+		udev_device_unref(fastboot->busy_dev);
+	fastboot->busy_dev = NULL;
+}
+
+static void fastboot_retry(void *data)
+{
+	struct fastboot *fastboot = data;
+	struct udev_device *dev = fastboot->busy_dev;
+
+	fastboot->retry_pending = false;
+	if (!dev)
+		return;
+
+	fastboot->busy_dev = NULL;
+	handle_fastboot_add(fastboot, dev);
+	udev_device_unref(dev);
 }
 
 static int handle_fastboot_add(struct fastboot *fastboot, struct udev_device *dev)
@@ -243,6 +273,14 @@ static int handle_fastboot_add(struct fastboot *fastboot, struct udev_device *de
 		return usbfd;
 
 	ret = parse_usb_desc(usbfd, &ep_in, &ep_out);
+	if (ret == -EBUSY) {
+		warnx("fastboot interface is busy, retrying");
+		fastboot_forget_busy(fastboot);
+		fastboot->busy_dev = udev_device_ref(dev);
+		if (!fastboot->retry_pending)
+			watch_timer_add(BUSY_RETRY_MS, fastboot_retry, fastboot);
+		fastboot->retry_pending = true;
+	}
 	if (ret < 0) {
 		close(usbfd);
 		return ret;
@@ -284,6 +322,10 @@ static int handle_udev_event(int fd, void *data)
 
 		handle_fastboot_add(fastboot, dev);
 	} else if (!strcmp(action, "remove")) {
+		if (fastboot->busy_dev &&
+		    !strcmp(dev_path, udev_device_get_devpath(fastboot->busy_dev)))
+			fastboot_forget_busy(fastboot);
+
 		if (!fastboot->dev_path || strcmp(dev_path, fastboot->dev_path))
 			goto unref_dev;
 
