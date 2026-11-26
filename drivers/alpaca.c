@@ -36,6 +36,15 @@ static void *alpaca_open(struct device *dev)
 
 	dev->has_power_key = true;
 
+	/*
+	 * QTAC's Alpaca EDL sequence, except for the power key press: the QRD
+	 * firehose programmer, uploaded later in EDL, checks the press that
+	 * powered the board on and powers it off if it was shorter than 2.5 s.
+	 */
+	dev->edl_power_delay_ms = 500;
+	dev->edl_usb_delay_ms = 900;
+	dev->edl_power_key_press_ms = 3000;
+
 	alpaca = calloc(1, sizeof(*alpaca));
 
 	alpaca->alpaca_fd = tty_open(dev->control_dev, &alpaca->alpaca_tios);
