@@ -161,7 +161,8 @@ found:
 
 static void device_impl_power(struct device *device, bool on)
 {
-	device_control(device, power, on);
+	if (device_has_control(device, power))
+		device_control(device, power, on);
 }
 
 void device_key(struct device *device, int key, bool asserted)
@@ -257,7 +258,7 @@ bool device_is_running(struct device *device)
 
 int device_power_on(struct device *device, enum power_on_mode mode)
 {
-	if (!device || !device_has_control(device, power))
+	if (!device)
 		return 0;
 
 	device->power_on_mode = mode;
