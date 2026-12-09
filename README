@@ -135,6 +135,10 @@ must identify an exact location, use the explicit <lun>/<partition-name> or
 <lun>/<start-sector> form instead. The special target "all" allows any QDL
 target.
 
+The EDL device is matched by qdl_serial against the "_SN:" token of its USB
+product string. Without qdl_serial any EDL device on the host is taken as the
+board's, so on a host with several boards each board needs qdl_serial.
+
   - board: testboard
     console: /dev/serial/by-id/usb-1234-if00-port0
     name: GPIO controller board
