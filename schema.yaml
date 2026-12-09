@@ -201,6 +201,8 @@ properties:
               type: integer
             usb_relay:
               type: integer
+            power_key_relay:
+              type: integer
             password:
               description: password to access the relays, defaults to 'Laurent'
               type: string
