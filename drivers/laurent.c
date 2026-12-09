@@ -24,6 +24,7 @@ struct laurent_options {
 	const char *password;
 	unsigned int relay;
 	int usb_relay;
+	int power_key_relay;
 };
 
 struct laurent {
@@ -44,6 +45,7 @@ void *laurent_parse_options(struct device_parser *dp)
 	options = calloc(1, sizeof(*options));
 	options->password = DEFAULT_PASSWORD;
 	options->usb_relay = -1;
+	options->power_key_relay = -1;
 
 	device_parser_accept(dp, YAML_MAPPING_START_EVENT, NULL, 0);
 	while (device_parser_accept(dp, YAML_SCALAR_EVENT, key, TOKEN_LENGTH)) {
@@ -58,6 +60,8 @@ void *laurent_parse_options(struct device_parser *dp)
 			options->relay = strtoul(value, NULL, 0);
 		else if (!strcmp(key, "usb_relay"))
 			options->usb_relay = strtoul(value, NULL, 0);
+		else if (!strcmp(key, "power_key_relay"))
+			options->power_key_relay = strtoul(value, NULL, 0);
 		else
 			errx(1, "%s: unknown option \"%s\"", __func__, key);
 	}
@@ -124,6 +128,9 @@ static void *laurent_open(struct device *dev)
 	laurent->options = dev->control_options;
 
 	laurent_resolve(laurent);
+
+	if (laurent->options->power_key_relay >= 0)
+		dev->has_power_key = true;
 
 	return laurent;
 }
@@ -215,9 +222,23 @@ static void laurent_usb(struct device *dev, bool on)
 			on);
 }
 
+static void laurent_key(struct device *dev, int key, bool asserted)
+{
+	struct laurent *laurent = dev->cdb;
+
+	if (key != DEVICE_KEY_POWER ||
+	    laurent->options->power_key_relay < 0)
+		return;
+
+	laurent_control(dev,
+			laurent->options->power_key_relay,
+			asserted);
+}
+
 const struct control_ops laurent_ops = {
 	.parse_options = laurent_parse_options,
 	.open = laurent_open,
 	.power = laurent_power,
 	.usb = laurent_usb,
+	.key = laurent_key,
 };
