@@ -210,10 +210,17 @@ static int parse_usb_desc(int usbfd, unsigned *ep_in, unsigned *ep_out)
 		if (ifc->bInterfaceProtocol != 0x03)
 			continue;
 
+claim:
 		id = ifc->bInterfaceNumber;
 		ret = ioctl(usbfd, USBDEVFS_CLAIMINTERFACE, &id);
 		if (ret < 0) {
-			warn("failed to claim interface");
+			if (errno == -EBUSY) {
+				warn("failed to claim interface, retrying");
+				sleep(1);
+				goto claim;
+			} else {
+				warn("failed to claim interface");
+			}
 			continue;
 		}
 
