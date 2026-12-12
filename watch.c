@@ -137,6 +137,7 @@ int watch_main_loop(bool (*quit_cb)(void))
 			break;
 
 		nfds = 0;
+		FD_ZERO(&rfds);
 
 		list_for_each_entry(w, &read_watches, node) {
 			nfds = MAX(nfds, w->fd);
