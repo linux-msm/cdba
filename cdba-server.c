@@ -390,8 +390,36 @@ static void quit_handler(int signo)
 	watch_quit();
 }
 
+static void release_board(void)
+{
+	struct device *device = selected_device;
+	int fd;
+
+	if (!device)
+		return;
+
+	selected_device = NULL;
+
+	/* Let nothing interrupt powering off */
+	signal(SIGPIPE, SIG_IGN);
+	signal(SIGHUP, SIG_IGN);
+	signal(SIGINT, SIG_IGN);
+	signal(SIGTERM, SIG_IGN);
+
+	/* if we got here, stdin/out/err might be not accessible anymore */
+	fd = open("/dev/null", O_RDWR);
+	if (fd >= 0) {
+		dup2(fd, STDIN_FILENO);
+		dup2(fd, STDOUT_FILENO);
+		dup2(fd, STDERR_FILENO);
+	}
+
+	device_close(device);
+}
+
 static void atexit_handler(void)
 {
+	release_board();
 	syslog(LOG_INFO, "exiting");
 }
 
@@ -433,26 +461,6 @@ int main(int argc, char **argv)
 	fcntl(STDIN_FILENO, F_SETFL, flags | O_NONBLOCK);
 
 	watch_run();
-
-	/* Let nothing interrupt powering off */
-	signal(SIGPIPE, SIG_IGN);
-	signal(SIGHUP, SIG_IGN);
-	signal(SIGINT, SIG_IGN);
-	signal(SIGTERM, SIG_IGN);
-
-	/* if we got here, stdin/out/err might be not accessible anymore */
-	ret = open("/dev/null", O_RDWR);
-	if (ret >= 0) {
-		close(STDIN_FILENO);
-		dup2(ret, STDIN_FILENO);
-		close(STDOUT_FILENO);
-		dup2(ret, STDOUT_FILENO);
-		close(STDERR_FILENO);
-		dup2(ret, STDERR_FILENO);
-	}
-
-	if (selected_device)
-		device_close(selected_device);
 
 	return 0;
 }
