@@ -9,6 +9,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include <err.h>
 #include <errno.h>
 #include <stdlib.h>
 
@@ -30,7 +31,9 @@ static int external_helper(struct external *ext, const char *command, bool on)
 	case 0:
 		/* Do not clobber stdout with program messages or cdba will become confused */
 		dup2(STDERR_FILENO, STDOUT_FILENO);
-		return execlp(ext->path, ext->path, ext->board, command, on ? "on": "off", NULL);
+		execlp(ext->path, ext->path, ext->board, command, on ? "on": "off", NULL);
+		warn("failed to run %s", ext->path);
+		_exit(127);
 	case -1:
 		return -1;
 	default:

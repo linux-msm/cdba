@@ -225,7 +225,8 @@ static void msg_edl_reset(void)
 	if (fork() == 0) {
 		dup2(STDERR_FILENO, STDOUT_FILENO);
 		execvp("qdl", (char **)argv);
-		err(127, "failed to spawn qdl");
+		warn("failed to spawn qdl");
+		_exit(127);
 	}
 	wait(NULL);
 
