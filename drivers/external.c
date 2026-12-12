@@ -47,7 +47,7 @@ static int external_helper(struct external *ext, const char *command, bool on)
 		return pid_ret;
 
 	if (WIFEXITED(status))
-		return WEXITSTATUS(status);
+		return WEXITSTATUS(status) ? -1 : 0;
 	else if (WIFSIGNALED(status))
 		errno = -EINTR;
 	else
