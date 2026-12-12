@@ -8,10 +8,12 @@ import fcntl
 import os
 import pty
 import signal
+import socket
 import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 
@@ -232,6 +234,46 @@ class ServerTest(unittest.TestCase):
         while s.proc.poll() is None and time.monotonic() < end:
             time.sleep(0.02)
         self.assert_released(s)
+
+    def test_socket(self):
+        client, server = socket.socketpair()
+        self.addCleanup(client.close)
+        server.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 4096)
+        proc = subprocess.Popen([SERVER], cwd=self.dir, env=self.env,
+                                stdin=server, stdout=server,
+                                stderr=subprocess.DEVNULL)
+        self.addCleanup(proc.wait)
+        self.addCleanup(proc.kill)
+        server.close()
+        client.settimeout(10)
+        stream = client.makefile("rb")
+
+        def receive():
+            msg, length = struct.unpack("=BH", stream.read(3))
+            return msg, stream.read(length)
+
+        name = self.board.encode() + b"\0"
+        client.sendall(struct.pack("=BH", MSG_SELECT_BOARD, len(name)) + name)
+        self.assertEqual(receive(), (MSG_SELECT_BOARD, b""))
+
+        sent = b"".join(b"line %d\n" % i for i in range(20000))
+        writer = threading.Thread(target=self.write_console, args=(sent,))
+        writer.start()
+        time.sleep(1)
+        received = b""
+        while len(received) < len(sent):
+            msg, data = receive()
+            self.assertEqual(msg, MSG_CONSOLE)
+            received += data
+        writer.join()
+        self.assertEqual(received, sent)
+
+        proc.terminate()
+        self.assertEqual(stream.read(), b"")
+
+    def write_console(self, data):
+        while data:
+            data = data[os.write(self.master, data[:1024]):]
 
     def test_console_gone(self):
         s = self.start("running")

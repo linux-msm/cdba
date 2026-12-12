@@ -7,6 +7,7 @@
 #include <err.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -262,6 +263,31 @@ static void msg_key_press(const void *data, size_t len)
 	}
 }
 
+/*
+ * If stdin and stdout are the same socket, stdout is non-blocking too.
+ */
+static bool write_all(const void *buf, size_t len)
+{
+	struct pollfd pfd = { .fd = STDOUT_FILENO, .events = POLLOUT };
+	const char *p = buf;
+	ssize_t n;
+
+	while (len && !watch_quit_requested()) {
+		n = write(STDOUT_FILENO, p, len);
+		if (n >= 0) {
+			p += n;
+			len -= n;
+		} else if (errno == EAGAIN) {
+			/* A signal can arrive just before poll(), don't wait forever */
+			poll(&pfd, 1, 1000);
+		} else if (errno != EINTR) {
+			watch_quit();
+		}
+	}
+
+	return !len;
+}
+
 void cdba_send_buf(int type, size_t len, const void *buf)
 {
 	struct msg msg = {
@@ -269,12 +295,8 @@ void cdba_send_buf(int type, size_t len, const void *buf)
 		.len = len
 	};
 
-	if (watch_quit_requested())
-		return;
-
-	write(STDOUT_FILENO, &msg, sizeof(msg));
-	if (len)
-		write(STDOUT_FILENO, buf, len);
+	if (write_all(&msg, sizeof(msg)))
+		write_all(buf, len);
 }
 
 static int handle_stdin(int fd, void *buf)
