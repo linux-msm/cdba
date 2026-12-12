@@ -75,6 +75,11 @@ static struct fastboot_ops fastboot_ops = {
 	.info = fastboot_info,
 };
 
+static bool board_name_valid(const char *name, size_t len)
+{
+	return len && !name[len - 1];
+}
+
 static void msg_select_board(const void *param)
 {
 	selected_device = device_open(param, username);
@@ -306,6 +311,11 @@ static int handle_stdin(int fd, void *buf)
 		case MSG_FASTBOOT_PRESENT:
 			break;
 		case MSG_SELECT_BOARD:
+			if (!board_name_valid((const char *)msg->data, msg->len)) {
+				fprintf(stderr, "invalid board name\n");
+				exit(1);
+			}
+
 			msg_select_board(msg->data);
 			break;
 		case MSG_HARDRESET:
@@ -353,6 +363,11 @@ static int handle_stdin(int fd, void *buf)
 			device_list_devices(username);
 			break;
 		case MSG_BOARD_INFO:
+			if (!board_name_valid((const char *)msg->data, msg->len)) {
+				fprintf(stderr, "invalid board name\n");
+				exit(1);
+			}
+
 			device_info(username, msg->data, msg->len);
 			break;
 		case MSG_FASTBOOT_CONTINUE:
