@@ -298,6 +298,11 @@ static int handle_stdin(int fd, void *buf)
 		if (n != sizeof(hdr))
 			return 0;
 
+		if (sizeof(*msg) + hdr.len >= CIRC_BUF_SIZE) {
+			fprintf(stderr, "message too long: %u\n", hdr.len);
+			return -1;
+		}
+
 		if (CIRC_AVAIL(&recv_buf) < sizeof(*msg) + hdr.len)
 			return 0;
 
