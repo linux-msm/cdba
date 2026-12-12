@@ -40,7 +40,9 @@ static int external_helper(struct external *ext, const char *command, bool on)
 		break;
 	}
 
-	pid_ret = waitpid(pid, &status, 0);
+	do {
+		pid_ret = waitpid(pid, &status, 0);
+	} while (pid_ret < 0 && errno == EINTR);
 	if (pid_ret < 0)
 		return pid_ret;
 

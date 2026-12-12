@@ -269,6 +269,9 @@ void cdba_send_buf(int type, size_t len, const void *buf)
 		.len = len
 	};
 
+	if (watch_quit_requested())
+		return;
+
 	write(STDOUT_FILENO, &msg, sizeof(msg));
 	if (len)
 		write(STDOUT_FILENO, buf, len);
@@ -382,7 +385,7 @@ static int handle_stdin(int fd, void *buf)
 	return 0;
 }
 
-static void sigpipe_handler(int signo)
+static void quit_handler(int signo)
 {
 	watch_quit();
 }
@@ -394,10 +397,15 @@ static void atexit_handler(void)
 
 int main(int argc, char **argv)
 {
+	/* No SA_RESTART, a write to a stalled client has to be interrupted */
+	struct sigaction quit_action = { .sa_handler = quit_handler };
 	int flags;
 	int ret;
 
-	signal(SIGPIPE, sigpipe_handler);
+	sigaction(SIGPIPE, &quit_action, NULL);
+	sigaction(SIGHUP, &quit_action, NULL);
+	sigaction(SIGINT, &quit_action, NULL);
+	sigaction(SIGTERM, &quit_action, NULL);
 
 	fprintf(stderr, "Starting cdba server\n");
 
@@ -425,6 +433,12 @@ int main(int argc, char **argv)
 	fcntl(STDIN_FILENO, F_SETFL, flags | O_NONBLOCK);
 
 	watch_run();
+
+	/* Let nothing interrupt powering off */
+	signal(SIGPIPE, SIG_IGN);
+	signal(SIGHUP, SIG_IGN);
+	signal(SIGINT, SIG_IGN);
+	signal(SIGTERM, SIG_IGN);
 
 	/* if we got here, stdin/out/err might be not accessible anymore */
 	ret = open("/dev/null", O_RDWR);
