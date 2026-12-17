@@ -7,6 +7,7 @@
 #include <err.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -225,7 +226,8 @@ static void msg_edl_reset(void)
 	if (fork() == 0) {
 		dup2(STDERR_FILENO, STDOUT_FILENO);
 		execvp("qdl", (char **)argv);
-		err(127, "failed to spawn qdl");
+		warn("failed to spawn qdl");
+		_exit(127);
 	}
 	wait(NULL);
 
@@ -261,6 +263,31 @@ static void msg_key_press(const void *data, size_t len)
 	}
 }
 
+/*
+ * If stdin and stdout are the same socket, stdout is non-blocking too.
+ */
+static bool write_all(const void *buf, size_t len)
+{
+	struct pollfd pfd = { .fd = STDOUT_FILENO, .events = POLLOUT };
+	const char *p = buf;
+	ssize_t n;
+
+	while (len && !watch_quit_requested()) {
+		n = write(STDOUT_FILENO, p, len);
+		if (n >= 0) {
+			p += n;
+			len -= n;
+		} else if (errno == EAGAIN) {
+			/* A signal can arrive just before poll(), don't wait forever */
+			poll(&pfd, 1, 1000);
+		} else if (errno != EINTR) {
+			watch_quit();
+		}
+	}
+
+	return !len;
+}
+
 void cdba_send_buf(int type, size_t len, const void *buf)
 {
 	struct msg msg = {
@@ -268,9 +295,8 @@ void cdba_send_buf(int type, size_t len, const void *buf)
 		.len = len
 	};
 
-	write(STDOUT_FILENO, &msg, sizeof(msg));
-	if (len)
-		write(STDOUT_FILENO, buf, len);
+	if (write_all(&msg, sizeof(msg)))
+		write_all(buf, len);
 }
 
 static int handle_stdin(int fd, void *buf)
@@ -381,22 +407,55 @@ static int handle_stdin(int fd, void *buf)
 	return 0;
 }
 
-static void sigpipe_handler(int signo)
+static void quit_handler(int signo)
 {
 	watch_quit();
 }
 
+static void release_board(void)
+{
+	struct device *device = selected_device;
+	int fd;
+
+	if (!device)
+		return;
+
+	selected_device = NULL;
+
+	/* Let nothing interrupt powering off */
+	signal(SIGPIPE, SIG_IGN);
+	signal(SIGHUP, SIG_IGN);
+	signal(SIGINT, SIG_IGN);
+	signal(SIGTERM, SIG_IGN);
+
+	/* if we got here, stdin/out/err might be not accessible anymore */
+	fd = open("/dev/null", O_RDWR);
+	if (fd >= 0) {
+		dup2(fd, STDIN_FILENO);
+		dup2(fd, STDOUT_FILENO);
+		dup2(fd, STDERR_FILENO);
+	}
+
+	device_close(device);
+}
+
 static void atexit_handler(void)
 {
+	release_board();
 	syslog(LOG_INFO, "exiting");
 }
 
 int main(int argc, char **argv)
 {
+	/* No SA_RESTART, a write to a stalled client has to be interrupted */
+	struct sigaction quit_action = { .sa_handler = quit_handler };
 	int flags;
 	int ret;
 
-	signal(SIGPIPE, sigpipe_handler);
+	sigaction(SIGPIPE, &quit_action, NULL);
+	sigaction(SIGHUP, &quit_action, NULL);
+	sigaction(SIGINT, &quit_action, NULL);
+	sigaction(SIGTERM, &quit_action, NULL);
 
 	fprintf(stderr, "Starting cdba server\n");
 
@@ -424,20 +483,6 @@ int main(int argc, char **argv)
 	fcntl(STDIN_FILENO, F_SETFL, flags | O_NONBLOCK);
 
 	watch_run();
-
-	/* if we got here, stdin/out/err might be not accessible anymore */
-	ret = open("/dev/null", O_RDWR);
-	if (ret >= 0) {
-		close(STDIN_FILENO);
-		dup2(ret, STDIN_FILENO);
-		close(STDOUT_FILENO);
-		dup2(ret, STDOUT_FILENO);
-		close(STDERR_FILENO);
-		dup2(ret, STDERR_FILENO);
-	}
-
-	if (selected_device)
-		device_close(selected_device);
 
 	return 0;
 }

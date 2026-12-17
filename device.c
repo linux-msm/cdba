@@ -78,6 +78,9 @@ static void device_lock(struct device *device)
 
 		sleep(3);
 
+		if (watch_quit_requested())
+			errx(1, "interrupted while waiting for the board");
+
 		/* check that connection isn't gone */
 		if (read(STDIN_FILENO, &c, 1) == 0)
 			errx(1, "connection is gone");
@@ -272,7 +275,10 @@ int device_power_off(struct device *device)
 	if (!device || !device_has_control(device, power))
 		return 0;
 
-	device_control(device, power, false);
+	if (device_control(device, power, false) < 0) {
+		warnx("failed to power off %s", device->board);
+		syslog(LOG_ERR, "failed to power off %s", device->board);
+	}
 
 	return 0;
 }

@@ -34,6 +34,7 @@ struct laurent {
 
 #define DEFAULT_PASSWORD	"Laurent"
 #define TOKEN_LENGTH	128
+#define TIMEOUT_SEC	5
 
 void *laurent_parse_options(struct device_parser *dp)
 {
@@ -70,6 +71,22 @@ void *laurent_parse_options(struct device_parser *dp)
 	return options;
 }
 
+/* On Linux the send timeout limits connect() too */
+static int laurent_socket(const struct addrinfo *addr)
+{
+	struct timeval tv = { .tv_sec = TIMEOUT_SEC };
+	int fd;
+
+	fd = socket(addr->ai_family, addr->ai_socktype, addr->ai_protocol);
+	if (fd == -1)
+		return -1;
+
+	setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+	setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+
+	return fd;
+}
+
 static void laurent_resolve(struct laurent *laurent)
 {
 	struct addrinfo hints = {};
@@ -92,8 +109,7 @@ static void laurent_resolve(struct laurent *laurent)
 	}
 
 	for (rp = result; rp != NULL; rp = rp->ai_next) {
-		int fd = socket(rp->ai_family, rp->ai_socktype,
-			    rp->ai_protocol);
+		int fd = laurent_socket(rp);
 		if (fd == -1)
 			continue;
 
@@ -134,8 +150,7 @@ static int laurent_control(struct device *dev, unsigned int relay, bool on)
 	char buf[BUFSIZ];
 	int fd, ret, len, off;
 
-	fd = socket(laurent->addr.ai_family, laurent->addr.ai_socktype,
-		    laurent->addr.ai_protocol);
+	fd = laurent_socket(&laurent->addr);
 	if (fd == -1) {
 		warn("failed to open socket\n");
 		return -1;

@@ -30,12 +30,12 @@ static void launch_status_cmd(struct device *dev)
 		tokens[t++] = p;
 		p = strtok(NULL, " ");
 		if (t == 100)
-			exit(1);
+			_exit(1);
 	}
 	tokens[t] = NULL;
 
 	execvp(tokens[0], tokens);
-	exit(1);
+	_exit(1);
 }
 
 static int status_data(int fd, void *data)

@@ -8,6 +8,7 @@
 #include <sys/stat.h>
 
 #include <err.h>
+#include <poll.h>
 #include <stdlib.h>
 #include <unistd.h>
 
@@ -29,6 +30,17 @@ static int console_data(int fd, void *data)
 	n = read(fd, buf, sizeof(buf));
 	if (n < 0)
 		return n;
+
+	if (!n) {
+		struct pollfd pfd = { .fd = fd, .events = POLLIN };
+
+		if (poll(&pfd, 1, 0) > 0 && pfd.revents & (POLLHUP | POLLERR)) {
+			warnx("console is gone");
+			return -1;
+		}
+
+		return 0;
+	}
 
 	cdba_send_buf(MSG_CONSOLE, n, buf);
 

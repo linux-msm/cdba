@@ -113,7 +113,7 @@ if build_server
 				dependencies : cdbalib_deps,
 				)
 
-	executable('cdba-server',
+	server = executable('cdba-server',
 		  server_srcs,
 		  link_with : libcdba,
 		  install : true)
@@ -121,6 +121,13 @@ if build_server
                   ['cdba-power.c'],
 		  link_with : libcdba,
 		  install : true)
+
+	python = find_program('python3', required: false)
+	if python.found()
+		test('server', python,
+		     args : [files('tests/test-server.py'), server],
+		     timeout : 300)
+	endif
 elif not server_opt.disabled()
 	message('Skipping CDBA server build')
 endif
