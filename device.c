@@ -87,7 +87,11 @@ static void device_lock(struct device *device)
 static bool device_check_access(struct device *device,
 				const char *username)
 {
+	const char *board = getenv("CDBA_BOARD");
 	struct device_user *user;
+
+	if (board && strcmp(device->board, board))
+		return false;
 
 	if (!device->users)
 		return true;
